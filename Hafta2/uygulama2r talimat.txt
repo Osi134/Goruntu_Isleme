@@ -1,0 +1,3 @@
+tüm pikselleri tek tek gez 2 döngü kur biri yatay biri dikey olarak pikselleri gezsin okuduğun piksel parlaklık değerini 4 e böl tam sayı sonra 4 ile çarp 
+
+amaç 4 ile bölüp çarpınca tam sayı bölmesinden dolayı oluşacak farkları ve bozulmaları tespit etmek

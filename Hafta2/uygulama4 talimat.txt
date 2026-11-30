@@ -1,0 +1,3 @@
+resmi x ve y düzleminde 4 e böl sonra resmin histogramını çıkar ama resmin her bölgesi kendi ayrı ayrı histogramını çıkarıcak onları ayrı ayrı vericek en son hepsini toplayacak istediğimiz veri ise hangi parlaklık seviyesinde kaç adet piksel var bunları önce ayrı ayrı her bölme için bulucaz en sonda hepsini toplayıp tek bitane çıkarıcağız bunlarıda nvidiannı cuda sistemini kullanarak yapıcaz
+
+ödev bunu cuda da yap
