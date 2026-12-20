@@ -1,0 +1,133 @@
+=====================================================================
+OPENCV İLE RGB GÖRÜNTÜNÜN FARKLI RENK UZAYLARINA DÖNÜŞTÜRÜLMESİ
+(HSV, HSI, YUV, CIE Lab) VE BMP OLARAK KAYDEDİLMESİ
+=====================================================================
+
+1. AMAÇ
+---------------------------------------------------------------------
+RGB renk uzayındaki renkli bir BMP görüntüsünü açmak, bu görüntüyü
+HSV, HSI, YUV ve CIE Lab renk uzaylarına dönüştürmek ve her sonucu
+BMP formatında diske kaydetmektir.
+
+
+2. YAPILAN İŞLEMLER
+---------------------------------------------------------------------
+1) Giriş dosyası (ornek_rgb.bmp) yoksa, 800x600 boyutunda renkli bir
+   örnek BMP otomatik olarak üretilir.
+2) cv2.imread() ile görüntü açılır. OpenCV görüntüyü RGB değil, BGR
+   kanal sırasıyla okur.
+3) cv2.cvtColor(..., cv2.COLOR_BGR2RGB) ile görüntü RGB sırasına
+   çevrilir. Böylece sonraki dönüşümler doğru kanal sırasıyla çalışır.
+4) Dönüşümler yapılır:
+     - HSV     : cv2.COLOR_RGB2HSV
+     - HSI     : OpenCV'de hazır fonksiyon olmadığı için formüllerle
+                 elle yazılmış rgb_to_hsi() fonksiyonu
+     - YUV     : cv2.COLOR_RGB2YUV
+     - CIE Lab : cv2.COLOR_RGB2Lab
+5) Her sonuç cv2.imwrite() ile BMP olarak kaydedilir, dosya geri
+   okunarak yazılan verinin birebir aynı olduğu doğrulanır ve kanal
+   başına minimum/maksimum değerler ekrana yazdırılır.
+6) Sonuçlar cv2.imshow() ile ekranda önizlenir.
+
+Çıktı dosyaları (donusturulmus_bmpler klasörü):
+   cikis_hsv.bmp, cikis_hsi.bmp, cikis_yuv.bmp, cikis_lab.bmp
+
+
+3. RENK UZAYLARI VE KANAL ARALIKLARI (uint8)
+---------------------------------------------------------------------
+Görüntüler 8 bit (uint8) olarak saklandığı için her uzayın kanalları
+0-255 aralığına sığdırılmıştır.
+
+HSV (Hue - Saturation - Value)
+  V = max(R, G, B)
+  S = (V - min(R, G, B)) / V
+  H = renk tonu, 0-360 derece
+  OpenCV uint8 karşılığı:
+     H : 0-179  (derece / 2, çünkü 360 değeri 255'e sığmaz)
+     S : 0-255
+     V : 0-255
+
+HSI (Hue - Saturation - Intensity), Gonzalez & Woods tanımı
+  I = (R + G + B) / 3
+  S = 1 - 3 * min(R, G, B) / (R + G + B)
+  H = theta               , B <= G ise
+  H = 360 - theta         , B >  G ise
+  theta = arccos( 0.5 * ((R-G) + (R-B)) /
+                  sqrt((R-G)^2 + (R-B)*(G-B)) )
+  Bu çalışmada H, S ve I kanallarının üçü de [0, 1] aralığından
+  [0, 255] aralığına ölçeklenerek kaydedilmiştir (H: 0-255,
+  HSV'deki gibi 0-179 değildir).
+  Tam gri, siyah ve beyaz piksellerde payda sıfır olur; bu pikseller
+  için H = 0 alınarak sıfıra bölme engellenmiştir.
+
+YUV (Y: parlaklık, U ve V: renk farkı)
+  Y = 0.299 R + 0.587 G + 0.114 B
+  U = 0.492 (B - Y) + 128
+  V = 0.877 (R - Y) + 128
+  uint8'de U ve V negatif olmasın diye 128 eklenir (yani nötr gri
+  için U = V = 128).
+
+CIE Lab (algısal olarak düzgün renk uzayı)
+  L : 0-100 aralığı, uint8'de 0-255'e ölçeklenir (L * 255 / 100)
+  a : yeşil-kırmızı ekseni, uint8'de 128 eklenir
+  b : mavi-sarı ekseni, uint8'de 128 eklenir
+
+
+4. DİSK BOYUTU
+---------------------------------------------------------------------
+Dört çıktı da 3 kanallı, 8 bit/kanal, sıkıştırmasız 24 bit BMP olarak
+kaydedilir. Bu yüzden renk uzayı fark etmeksizin hepsinin dosya boyutu
+aynıdır:
+
+  Dosya boyutu = genişlik x yükseklik x 3 + 54 bayt başlık
+
+Otomatik üretilen 800x600 örnek görüntü için:
+  800 x 600 x 3 = 1.440.000 bayt piksel verisi
+  + 54 bayt başlık = 1.440.054 bayt
+
+(Satır uzunluğu 800 x 3 = 2400 bayt olup 4'e tam bölündüğü için BMP
+satır dolgusu oluşmaz.) Kendi görüntünüzü kullanırsanız aynı formül
+geçerlidir.
+
+
+5. ÖNEMLİ NOTLAR
+---------------------------------------------------------------------
+1) Kanal sırası: OpenCV, BMP'ye yazarken 3 kanallı diziyi BGR kabul
+   eder. Dönüştürülen görüntünün birinci kanalı (örneğin H, Y veya L)
+   dosyada "B" kanalı olarak, ikincisi "G", üçüncüsü "R" olarak
+   saklanır. Bu nedenle çıktı BMP dosyaları bir resim görüntüleyicide
+   açıldığında renkler "garip" görünür. Bu bir hata değildir; dosyalar
+   renk uzayının ham kanal verisini tutar. Doğru kanal sırası kod
+   içindeki başlıklarda (H, S, V / H, S, I / Y, U, V / L, a, b)
+   belirtilmiştir.
+
+2) HSV'de H kanalı 0-179 aralığındadır, HSI çıktısında ise 0-255
+   aralığındadır. İki sonucu karşılaştırırken bu fark göz önünde
+   bulundurulmalıdır. HSV için de 0-255 aralığı istenirse
+   cv2.COLOR_RGB2HSV_FULL kullanılabilir.
+
+3) YUV ve Lab'de ofset: U, V, a ve b kanallarında 128 ofseti
+   vardır; nötr (renksiz) pikseller bu kanallarda 128 değerini alır.
+
+4) BMP kayıpsız bir formattır. Kod, her dosyayı geri okuyup
+   np.array_equal() ile karşılaştırarak yazılan verinin kayıpsız
+   saklandığını doğrular. Ancak uint8'e ölçekleme ve yuvarlama
+   nedeniyle dönüşümler küçük nicemleme hataları içerir.
+
+5) Ayrıca, bu çalışmada dönüşümler RGB -> hedef uzay yönünde
+   yapılmıştır; geri dönüşüm (hedef uzay -> RGB) yapılmamıştır.
+
+
+6. SONUÇ
+---------------------------------------------------------------------
+RGB görüntü OpenCV ile açılmış, HSV, HSI, YUV ve CIE Lab renk
+uzaylarına dönüştürülmüş ve BMP formatında kaydedilmiştir. HSV, YUV
+ve Lab dönüşümleri OpenCV'nin hazır fonksiyonlarıyla, HSI dönüşümü ise
+formüllere dayanan özel bir fonksiyonla gerçekleştirilmiştir. Tüm
+çıktılar aynı çözünürlük ve kanal sayısına sahip olduğundan disk
+boyutları eşittir; farklılık yalnızca kanalların anlamında ve değer
+aralıklarındadır.
+
+Not: Programı çalıştırdığınızda ekrana yazdırılan kanal min/max
+değerlerini ve gerçek dosya boyutlarını bu rapora ekleyip teorik
+değerlerle karşılaştırmanız önerilir.

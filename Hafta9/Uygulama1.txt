@@ -1,0 +1,194 @@
+GÖRÜNTÜ İŞLEME ALANINDA YAYGIN KULLANILAN RENK UZAYLARI RAPORU
+================================================================
+
+1. GİRİŞ
+--------
+Görüntü işlemede renk uzayı (color space), her bir pikseldeki rengi belirli
+eksenler ve sayısal aralıklarla temsil eden matematiksel modeldir. Tek bir renk
+uzayı her problemi çözmeye yetmez; ekranlarda görüntü oluşturmak için donanım
+odaklı bir model gerekirken, ışık değişimlerine dayanıklı nesne takibi veya insan
+gözüne uygun renk farkı hesabı için parlaklık ile renk bilgisini birbirinden
+ayıran uzaylar tercih edilir.
+
+
+2. YAYGIN RENK UZAYLARI, AVANTAJLARI VE DEZAVANTAJLARI
+------------------------------------------------------
+
+2.1. RGB (Red, Green, Blue) - ve BGR
+Kırmızı, yeşil ve mavi ana renklerinin toplamsal (additive) karışımına dayanan,
+kamera sensörleri ve ekranlar için doğal olan donanım odaklı renk uzayıdır.
+Geometrik olarak [0, 255] kenarlı üç boyutlu bir küp biçimindedir.
+(Not: OpenCV kütüphanesi görüntüleri varsayılan olarak kanal sırası ters
+çevrilmiş BGR düzeninde okur.)
+
+- Avantajları:
+  Çoğu görüntü kaynağından ve derin öğrenme veri setinden doğrudan bu biçimde
+  gelir; dönüşüm maliyeti yoktur. Ekranlarda doğrudan gösterilebilir ve her
+  piksel eşit ağırlıkta üç kanal olarak işlenir.
+
+- Dezavantajları:
+  Parlaklık ve renk bilgisi üç kanalın tamamına yayılmıştır; kanallar arası
+  korelasyon çok yüksektir. Sahnedeki ışık şiddeti veya gölge değiştiğinde R, G
+  ve B değerlerinin üçü birden değişir. Bu nedenle doğrudan RGB üzerinden
+  eşikleme (thresholding) veya renk takibi yapmak zordur. Ayrıca Öklid uzaklığı
+  insan gözünün algıladığı renk farkıyla uyuşmaz ve cihaza bağımlıdır (aynı RGB
+  değeri farklı monitörlerde farklı görünebilir).
+
+
+2.2. Grayscale (Gri Tonlama)
+Her pikseli tek bir parlaklık (yoğunluk) kanalıyla temsil eder (8-bit görüntüde
+0 siyah, 255 beyaz). Kanal ortalaması almak yerine insan gözünün yeşil ışığa en
+yüksek, maviye en düşük hassasiyet göstermesini yansıtan ağırlıklı dönüşüm
+standartları kullanılır:
+
+- Standart TV / SD (ITU-R BT.601): Y' = 0.299R' + 0.587G' + 0.114B'
+- HDTV (ITU-R BT.709):             Y' = 0.2126R' + 0.7152G' + 0.0722B'
+
+- Avantajları:
+  Veri boyutunu ve bellek/işlemci maliyetini 3 kat azaltır. Algoritmaları
+  (konvolüsyon, kenar bulma, morfoloji, şablon eşleme) sadeleştirir ve
+  hızlandırır.
+
+- Dezavantajları:
+  Kromatik (renk) bilgisini tamamen geri döndürülemez biçimde kaybeder.
+  Parlaklığı benzer ancak rengi farklı iki nesneyi (örneğin kırmızı ve yeşil
+  iki daireyi) ayırt etmekte başarısız olur.
+
+
+2.3. HSV (Hue, Saturation, Value) - ve HSL
+RGB küpünün insan algısına daha yakın silindir/koni koordinatlarına dönüştürülmüş
+halidir:
+- H (Hue / Renk Özü): Rengin türünü açısal olarak (0 - 360 derece) ifade eder.
+- S (Saturation / Doygunluk): Rengin saflığını / griye oranla canlılığını
+  (0 - 1 veya %0 - %100) gösterir.
+- V (Value / Parlaklık): Rengin aydınlık düzeyini ifade eder. Benzer bir varyant
+  olan HSL'de ise V yerine L (Lightness) ekseni kullanılır ve en yüksek L değeri
+  her renk için saf beyaza ulaşır.
+
+OpenCV'de 8-bit (uint8) dönüşümlerde H değeri 1 byte'a sığması için yarıya
+bölünerek 0-179 aralığına, S ve V ise 0-255 aralığına ölçeklenir.
+
+- Avantajları:
+  Renk bilgisini (H) parlaklıktan (V) büyük ölçüde ayırır. Bu sayede aydınlanma
+  değişimlerine RGB'den çok daha dayanıklıdır; tek bir açı aralığıyla belirli
+  bir rengi maskelemek (cv2.inRange) oldukça kolay ve sezgiseldir.
+
+- Dezavantajları:
+  Kırmızı renk 0 / 360 derece sınırında yer aldığı için tek bir aralık yerine
+  iki ayrı aralık (0-10 ve 170-179 gibi) tanımlamak gerekir. Doygunluğun (S)
+  veya parlaklığın (V) çok düşük olduğu siyah, beyaz ve gri tonlarda H değeri
+  tanımsız/kararsız hale gelir ve gürültü üretir. Ayrıca algısal olarak düzgün
+  değildir.
+
+
+2.4. YUV ve YCbCr
+Görüntüyü bir parlaklık bileşeni (Y / Luma) ve iki renk farkı bileşenine
+(U / Cb: mavi eksi parlaklık, V / Cr: kırmızı eksi parlaklık) ayıran doğrusal
+dönüşüm modelleridir. Teknik olarak YUV analog televizyon yayıncılığı (PAL/NTSC),
+YCbCr ise dijital görüntü ve video kodlaması için tanımlanır; pratikte ise iki
+terim sıkça birbirinin yerine kullanilir. Dijital TV standartlarında sınırlı
+aralık (Y: 16-235, Cb/Cr: 16-240) kullanılırken, OpenCV'nin YCrCb dönüşümü tam
+aralığı (0-255) kullanır.
+
+- Avantajları:
+  İnsan gözü parlaklık detaylarına renk detaylarından çok daha duyarlıdır. Bu
+  özellikten yararlanılarak Y kanalı tam çözünürlükte tutulurken Cb/Cr kanalları
+  kroma alt örnekleme (chroma subsampling, örn. 4:2:0) ile yarı veya çeyrek
+  çözünürlüğe düşürülür; algısal kalite kaybı olmadan yüksek sıkıştırma
+  sağlanır. Parlaklık-renk ayrımı doğrusal matris çarpımıyla hızlıca hesaplanır.
+
+- Dezavantajları:
+  Kullanılan standarda göre dönüşüm katsayıları değişir (BT.601, BT.709,
+  BT.2020); yanlış matrisle yapılan dönüşüm hafif renk sapmalarına yol açar.
+  Renk seçimi açısından HSV kadar insan sezgisine doğrudan hitap etmez.
+
+
+2.5. CIE Lab (L*a*b*)
+Uluslararası Aydınlatma Komisyonu (CIE) tarafından insan görme sistemini temel
+alarak tasarlanmış, cihazdan bağımsız ve algısal olarak düzgün (perceptually
+uniform) bir renk uzayıdır:
+- L*: Açıklık / Parlaklık (0 siyah - 100 beyaz).
+- a*: Yeşil (-) ile kırmızı (+) arasındaki karşıt renk ekseni.
+- b*: Mavi (-) ile sarı (+) arasındaki karşıt renk ekseni.
+
+Standart ölçekte L* [0, 100], a* ve b* [-127, 127] aralığındadır. OpenCV'de
+8-bit (uint8) çıktıda L değeri 255/100 ile çarpılır; a ve b kanallarına negatif
+sayıları tutabilmek için +128 kaydırma eklenerek üç kanal da 0-255 aralığına
+taşınır (float32 girişlerde ham değerler korunur).
+
+- Avantajları:
+  Gamutu RGB ve CMYK'dan çok daha geniştir. İki renk arasındaki Öklid uzaklığı
+  (Delta E), insan gözünün algıladığı renk farkıyla doğrudan orantılıdır.
+  Sadece L* kanalına kontrast artırma (örneğin CLAHE veya histogram eşitleme)
+  uygulandığında renk tonları bozulmaz.
+
+- Dezavantajları:
+  RGB'den geçişte doğrusal olmayan (küp köklü ve CIE XYZ ara adımlı) dönüşüm
+  gerektiği için işlem maliyeti RGB, Grayscale ve YCbCr'ye göre daha yüksektir.
+  Ayrıca Lab uzayındaki bazı teorik koordinatlar fiziksel RGB ekranlarda
+  gösterilemez.
+
+
+2.6. Diğer Yaygın Renk Uzayları
+- CMYK (Cyan, Magenta, Yellow, Key/Black): Çıkarmalı (subtractive) renk
+  modelidir; ışığın emilmesine dayandığı için dijital görüntü işlemeden çok
+  baskı ve matbaa süreçlerinde kullanılır.
+- CIE XYZ: İnsan gözündeki koni hücrelerinin tepkilerine dayanan mutlak referans
+  uzayıdır; RGB ile CIE Lab arasındaki dönüşümlerde matematiksel köprü görevi
+  görür.
+- HSI (Hue, Saturation, Intensity): Özellikle klasik görüntü işleme ders
+  kitaplarında sıkça incelenen, HSV'ye benzeyen ancak parlaklık bileşeni olarak
+  üç kanalın ortalamasını (I = (R+G+B)/3) alan modeldir.
+
+
+3. KARŞILAŞTIRMALI ÖZET
+-----------------------
+Renk Uzayı | Kanal | Parlaklık/Renk | Algısal Düzgünlük | OpenCV uint8 Aralığı
+-----------|-------|----------------|-------------------|---------------------
+RGB / BGR  |   3   | Yok            | Düşük             | 0-255 (her kanal)
+Grayscale  |   1   | Sadece Y       | Orta (ağırlıklı)  | 0-255
+HSV        |   3   | Var (V ayrık)  | Düşük             | H: 0-179, S/V: 0-255
+YUV/YCbCr  |   3   | Var (Y ayrık)  | Orta              | Y/Cr/Cb: 0-255
+CIE Lab    |   3   | Var (L* ayrık) | Çok Yüksek        | L/a/b: 0-255 (+128)
+CMYK       |   4   | Yok (mürekkep) | Düşük             | (Standart dışı)
+
+
+4. HANGİ PROBLEMDE HANGİ RENK UZAYI TERCİH EDİLİR?
+--------------------------------------------------
+- Kenar, köşe, doku analizi ve şablon eşleme:
+  Renk bilgisinin belirleyici olmadığı geometrik işlemlerde (Canny, Sobel,
+  Hough dönüşümü, HOG, ORB, SIFT, stereo eşleme) işlem yükünü üçte bire
+  indirdiği için GRAYSCALE tercih edilir.
+
+- Renk tabanlı nesne tespiti, segmentasyon ve takip:
+  Trafik ışığı, belirli renkteki top veya robotik parça takibi gibi dış ortam
+  ışığının değiştiği durumlarda HSV kullanılır (cv2.inRange ile doğrudan açısal
+  eşikleme).
+
+- Görüntü ve video sıkıştırma / yayın:
+  JPEG, H.264, H.265/HEVC ve AV1 gibi standartların tamamında kroma alt
+  örnekleme verimliliği nedeniyle YCbCr / YUV esas alınır.
+
+- Ten rengi tespiti ve gölge bastırma:
+  Farklı ten tonları Cb ve Cr düzleminde oldukça dar bir kümede toplandığı ve
+  parlaklıktan ayrıldığı için YCbCr (veya HSV ile birlikte hibrit kullanım)
+  yüksek başarı verir.
+
+- Hassas renk ölçümü, endüstriyel kalite kontrol ve tıbbi görüntüleme:
+  Kumaş/boya üretiminde renk sapmasını (Delta E) insan gözüne paralel ölçmek
+  veya renkleri bozmadan kontrast iyileştirmek (sadece L* kanalında CLAHE
+  uygulamak) gerektiğinde CIE Lab seçilir.
+
+- Stil transferi, renk düzeltme ve beyaz dengesi:
+  Aydınlatma ile renk tonunu bağımsız ve algısal olarak tutarlı yönetebildiği
+  için CIE Lab öne çıkar.
+
+- Ekran gösterimi, temel grafik ve derin öğrenme modelleri:
+  Çoğu CNN/ViT modeli büyük RGB veri setleriyle eğitildiğinden ve GPU bellek
+  düzenine doğrudan uyduğundan giriş katmanında RGB kullanılır; ancak renk
+  değişimine duyarlı veri artırma (color jitter) veya ön işleme aşamalarında
+  geçici olarak HSV ya da Lab dönüşümlerinden yararlanılabilir.
+
+- Baskıya hazırlık:
+  Ofset ve mürekkep püskürtmeli baskı hatlarında renk doğruluğu için CMYK
+  kullanılır.

@@ -1,0 +1,121 @@
+=====================================================================
+RGB, YCbCr VE HSV RENK UZAYLARINDA İNSAN TENİ TESPİTİ
+=====================================================================
+
+1. AMAÇ
+---------------------------------------------------------------------
+Renkli bir görüntüde insan tenini önce RGB renk uzayında ayırt etmek,
+ten olmayan bölgeleri tam kırmızı (R=255, G=0, B=0) ile göstermek;
+ardından bu problem için daha uygun olan YCbCr ve HSV renk uzaylarında
+aynı işlemi tekrarlayıp sonuçları karşılaştırmaktır. Sonuçlar BMP
+formatında kaydedilmiştir.
+
+
+2. YAPILAN İŞLEMLER
+---------------------------------------------------------------------
+1) cv2.imread() ile görüntü okunur. OpenCV görüntüyü BGR sırasıyla
+   yükler; RGB kuralı için cv2.cvtColor(..., COLOR_BGR2RGB) ile RGB
+   sırasına çevrilir.
+2) Üç farklı renk uzayında "ten maskesi" üretilir. Maske, ten
+   piksellerinde 255, diğer piksellerde 0 değerini alan tek kanallı
+   bir görüntüdür.
+3) Maskede 0 olan (ten dışı) pikseller OpenCV'nin BGR düzeninde
+   (0, 0, 255) değeriyle, yani tam kırmızıyla boyanır. Ten
+   pikselleri orijinal rengiyle bırakılır.
+4) Üç sonuç BMP olarak kaydedilir (sonuc_rgb.bmp, sonuc_ycbcr.bmp,
+   sonuc_hsv.bmp) ve ten olarak işaretlenen alanın yüzdesi
+   yazdırılır.
+5) Orijinal görüntü ve üç sonuç ekranda gösterilir.
+
+
+3. KULLANILAN YÖNTEMLER
+---------------------------------------------------------------------
+3.1 RGB (Kovac vd. gün ışığı kuralı)
+  Bir piksel aşağıdaki koşulların hepsini sağlıyorsa ten sayılır:
+     R > 95, G > 40, B > 20
+     max(R,G,B) - min(R,G,B) > 15
+     |R - G| > 15
+     R > G ve R > B
+  uint8 çıkarma işleminde negatif sonuç taşma yaratacağı için
+  hesap int16 tipine çevrilerek yapılmıştır.
+
+3.2 YCbCr (Chai & Ngan aralıkları)
+  Görüntü cv2.COLOR_BGR2YCrCb ile dönüştürülür. OpenCV'de kanal
+  sırası Y, Cr, Cb'dir. Ten için kullanılan aralıklar:
+     Y  : 0 - 255 (parlaklık kısıtlanmaz)
+     Cr : 133 - 173
+     Cb : 77 - 127
+  Maske cv2.inRange() ile elde edilir.
+
+3.3 HSV
+  Görüntü cv2.COLOR_BGR2HSV ile dönüştürülür. OpenCV uint8
+  aralıkları: H [0-179], S [0-255], V [0-255]. Kullanılan aralık:
+     H : 0 - 20  (yaklaşık 0-40 derece, kırmızı-turuncu-sarı tonları)
+     S : 48 - 255
+     V : 60 - 255
+  Kodda isteğe bağlı olarak H 170-179 bandı da eklenebilir; bu band
+  pembe/kırmızımsı ten tonlarını yakalamak içindir.
+
+
+4. NEDEN YCbCr VE HSV DAHA UYGUN?
+---------------------------------------------------------------------
+RGB uzayında renk bilgisi ve parlaklık (aydınlatma) bilgisi birbirine
+karışıktır. Işık şiddeti değiştiğinde R, G ve B kanallarının üçü
+birden değişir. Bu yüzden aynı ten, gölgede ve güneşte RGB'de çok
+farklı değerler alır ve tek bir kural bütün durumları kapsamakta
+zorlanır.
+
+YCbCr'de parlaklık Y kanalında, renk bilgisi ise Cb ve Cr kanallarında
+ayrı tutulur. Ten renkleri Cb-Cr düzleminde küçük ve sıkı bir bölgede
+toplanır. Y kanalı kısıtlanmadığı için ışık değişimlerine karşı
+eşikleme daha dayanıklıdır.
+
+HSV'de renk tonu (H) doğrudan ayrı bir kanaldır. Ten tonları H
+ekseninde dar bir aralığa denk gelir. S ve V kanalları ise çok soluk
+(gri/beyazımsı) ve çok karanlık pikselleri eler. Bu sayede eşik
+aralıkları sezgisel olarak belirlenebilir.
+
+
+5. DİSK BOYUTU
+---------------------------------------------------------------------
+Üç sonuç da 3 kanallı, 8 bit/kanal, sıkıştırmasız 24 bit BMP'dir;
+dolayısıyla aynı çözünürlükteki üç çıktının dosya boyutu eşittir:
+
+  Dosya boyutu = (satır uzunluğu, 4'ün katına yuvarlanmış)
+                 x yükseklik + 54 bayt başlık
+
+Genişlik x 3 değeri 4'e tam bölünüyorsa formül şu hale gelir:
+  genişlik x yükseklik x 3 + 54
+
+Giriş dosyası JPG ise kayıplı sıkıştırma girişte zaten uygulanmıştır;
+BMP çıktısı ise kayıpsızdır ve JPG'den çok daha büyük olur.
+
+
+6. SINIRLILIKLAR
+---------------------------------------------------------------------
+- Ten rengine benzeyen nesneler (ahşap, kum, bazı duvarlar, turuncu
+  kıyafetler) yanlışlıkla ten olarak işaretlenebilir.
+- Çok karanlık veya çok parlak (aşırı pozlanmış) bölgelerdeki
+  tenler eşiklerin dışında kalıp kaçırılabilir.
+- Farklı ten tonları ve farklı aydınlatma koşulları için sabit eşikler
+  her zaman en iyi sonucu vermez.
+- RGB kuralı gün ışığı koşulları için tanımlanmıştır; yapay ışık
+  altında başarısı düşebilir.
+- Maskeye gürültü giderme (morfolojik açma/kapama) uygulanmamıştır;
+  bu nedenle tek tük yanlış işaretlenmiş pikseller kalabilir.
+
+
+7. SONUÇ
+---------------------------------------------------------------------
+Aynı görüntü üzerinde RGB, YCbCr ve HSV renk uzaylarında ten tespiti
+yapılmış, ten dışı bölgeler tam kırmızıyla gösterilmiş ve sonuçlar BMP
+olarak kaydedilmiştir. Parlaklık ile renk bilgisini ayıran YCbCr ve
+HSV uzayları, ten renginin ışıktan bağımsız olarak daha dar ve
+tutarlı bir aralıkta toplanmasını sağladığı için bu problemde
+RGB'ye kıyasla genellikle daha kararlı sonuç verir. Yöntemlerin
+gerçek başarısı kullanılan fotoğrafa göre değişir.
+
+Not: Programı çalıştırdığınızda ekrana yazdırılan "ten olarak
+işaretlenen alan" yüzdelerini ve kaydedilen görüntülerden yaptığınız
+gözlemleri (hangi yöntem hangi bölgeleri yanlış işaretledi, hangisi
+daha temiz sonuç verdi) bu rapora ekleyerek yorumlamanız önerilir.

@@ -1,0 +1,166 @@
+import cv2
+import numpy as np
+
+# --- Temel Parametreler ---
+KAMERA_INDEKS = 0
+BLUR_CEKIRDEK = (11, 11)     # Kamera gürültüsünü bastırmak için Gaussian bulanıklık
+HAREKET_ESIGI = 25           # Ardışık karelerde anlamlı kabul edilen parlaklık farkı (0-255)
+MIN_HAREKET_PIKSEL = 1500    # ROI oluşturmak için gereken en az hareketli piksel sayısı
+MIN_KONTUR_ALANI = 800       # Küçük gürültü konturlarını elemek için alan eşiği
+ROI_PAY = 15                 # Hareketli kutu çevresine eklenecek piksel payı
+
+# Ten rengi eşik aralıkları (önceki YCrCb + HSV hibrit yaklaşımı)
+YCRCB_ALT = np.array([30, 133, 77], dtype=np.uint8)
+YCRCB_UST = np.array([255, 173, 127], dtype=np.uint8)
+HSV_ALT = np.array([0, 48, 60], dtype=np.uint8)
+HSV_UST = np.array([20, 255, 255], dtype=np.uint8)
+
+# Tespit edilen ten piksellerini vurgulamak için kullanılacak BGR rengi (canlı yeşil)
+TEN_RENGI_BGR = (0, 255, 100)
+
+# Morfolojik çekirdekler
+CEKIRDEK_HAREKET_AC = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+CEKIRDEK_HAREKET_GENIS = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+CEKIRDEK_TEN = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+
+
+def ten_maskesi_bul(roi_bgr: np.ndarray) -> np.ndarray:
+    """
+    Yalnızca verilen ROI dilimi içinde YCrCb ve HSV kesişimiyle
+    insan teni maskesi üretir (ten = 255, ten dışı = 0).
+    """
+    ycrcb = cv2.cvtColor(roi_bgr, cv2.COLOR_BGR2YCrCb)
+    maske_ycbcr = cv2.inRange(ycrcb, YCRCB_ALT, YCRCB_UST)
+
+    hsv = cv2.cvtColor(roi_bgr, cv2.COLOR_BGR2HSV)
+    maske_hsv = cv2.inRange(hsv, HSV_ALT, HSV_UST)
+
+    ten_maske = cv2.bitwise_and(maske_ycbcr, maske_hsv)
+    ten_maske = cv2.morphologyEx(ten_maske, cv2.MORPH_OPEN, CEKIRDEK_TEN)
+    ten_maske = cv2.morphologyEx(ten_maske, cv2.MORPH_CLOSE, CEKIRDEK_TEN)
+    return ten_maske
+
+
+def main() -> None:
+    kamera = cv2.VideoCapture(KAMERA_INDEKS)
+    if not kamera.isOpened():
+        raise RuntimeError(
+            "Web kamerası açılamadı. Kamera indeksini (0/1) veya erişim izinlerini kontrol edin."
+        )
+
+    try:
+        ret, ilk_kare = kamera.read()
+        if not ret:
+            raise RuntimeError("Kameradan ilk görüntü karesi okunamadı.")
+
+        ilk_kare = cv2.flip(ilk_kare, 1)  # Ayna görüntüsü (daha rahat kullanım için)
+        onceki_gri = cv2.GaussianBlur(
+            cv2.cvtColor(ilk_kare, cv2.COLOR_BGR2GRAY), BLUR_CEKIRDEK, 0
+        )
+
+        print("Kamera başlatıldı. Çıkmak için 'q' veya ESC tuşuna basın.")
+
+        while True:
+            ret, kare = kamera.read()
+            if not ret:
+                break
+
+            kare = cv2.flip(kare, 1)
+            yukseklik, genislik = kare.shape[:2]
+
+            # 1. Mevcut kareyi gri tona çevir ve gürültüyü azalt
+            simdiki_gri_ham = cv2.cvtColor(kare, cv2.COLOR_BGR2GRAY)
+            simdiki_gri = cv2.GaussianBlur(simdiki_gri_ham, BLUR_CEKIRDEK, 0)
+
+            # 2. Peş peşe gelen iki kare arasındaki farkı bul ve eşikle
+            fark = cv2.absdiff(onceki_gri, simdiki_gri)
+            _, hareket_maske = cv2.threshold(fark, HAREKET_ESIGI, 255, cv2.THRESH_BINARY)
+            hareket_maske = cv2.morphologyEx(
+                hareket_maske, cv2.MORPH_OPEN, CEKIRDEK_HAREKET_AC
+            )
+
+            hareketli_piksel = cv2.countNonZero(hareket_maske)
+
+            # 3. Varsayılan çıkış: tüm çerçeve arka plan (karartılmış gri ton)
+            arka_plan = cv2.cvtColor(simdiki_gri_ham, cv2.COLOR_GRAY2BGR)
+            cikis = cv2.convertScaleAbs(arka_plan, alpha=0.35)
+
+            durum_metni = f"Arka Plan | Hareketli px: {hareketli_piksel}"
+            durum_rengi = (180, 180, 180)
+            roi_aktif = False
+
+            # 4. Yeterince piksel hareket ettiyse ROI çıkar
+            if hareketli_piksel >= MIN_HAREKET_PIKSEL:
+                genis_maske = cv2.dilate(
+                    hareket_maske, CEKIRDEK_HAREKET_GENIS, iterations=2
+                )
+                konturlar, _ = cv2.findContours(
+                    genis_maske, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+                )
+
+                roi_kutulari = []
+                for kontur in konturlar:
+                    if cv2.contourArea(kontur) < MIN_KONTUR_ALANI:
+                        continue
+                    x, y, w, h = cv2.boundingRect(kontur)
+                    x1 = max(0, x - ROI_PAY)
+                    y1 = max(0, y - ROI_PAY)
+                    x2 = min(genislik, x + w + ROI_PAY)
+                    y2 = min(yukseklik, y + h + ROI_PAY)
+                    roi_kutulari.append((x1, y1, x2, y2))
+
+                if roi_kutulari:
+                    roi_aktif = True
+                    rx1 = min(k[0] for k in roi_kutulari)
+                    ry1 = min(k[1] for k in roi_kutulari)
+                    rx2 = max(k[2] for k in roi_kutulari)
+                    ry2 = max(k[3] for k in roi_kutulari)
+
+                    # 5. Ten tespitini YALNIZCA ROI dilimi üzerinde çalıştır
+                    roi = kare[ry1:ry2, rx1:rx2]
+                    ten_maske = ten_maskesi_bul(roi)
+                    ten_piksel = cv2.countNonZero(ten_maske)
+
+                    # ROI içinde tespit edilen ten piksellerini renklendir
+                    roi_sonuc = roi.copy()
+                    renk_katmani = np.full_like(roi, TEN_RENGI_BGR)
+                    karisik = cv2.addWeighted(roi, 0.45, renk_katmani, 0.55, 0)
+                    roi_sonuc[ten_maske > 0] = karisik[ten_maske > 0]
+
+                    # İşlenmiş ROI'yi arka plan üzerindeki yerine yerleştir
+                    cikis[ry1:ry2, rx1:rx2] = roi_sonuc
+                    cv2.rectangle(cikis, (rx1, ry1), (rx2, ry2), (0, 255, 255), 2)
+
+                    durum_metni = (
+                        f"ROI Aktif | Hareketli px: {hareketli_piksel} | Ten px: {ten_piksel}"
+                    )
+                    durum_rengi = (0, 255, 255)
+
+            # Bilgi yazısı (cv2.putText Türkçe karakter desteklemediği için ASCII)
+            cv2.putText(
+                cikis,
+                durum_metni,
+                (10, 28),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.65,
+                durum_rengi,
+                2,
+                cv2.LINE_AA,
+            )
+
+            cv2.imshow("Hareket ROI ve Ten Tespiti", cikis)
+            cv2.imshow("Hareket Maskesi", hareket_maske)
+
+            # Bir sonraki iterasyon için mevcut kareyi "önceki kare" olarak sakla
+            onceki_gri = simdiki_gri
+
+            tus = cv2.waitKey(1) & 0xFF
+            if tus in (ord("q"), 27):  # 'q' veya ESC
+                break
+    finally:
+        kamera.release()
+        cv2.destroyAllWindows()
+
+
+if __name__ == "__main__":
+    main()
