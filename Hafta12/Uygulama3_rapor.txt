@@ -1,0 +1,20 @@
+Piksel Farkı ve Çalışma Süresi Karşılaştırması
+
+- Piksel Farkı: my_ncc ile cv2.TM_CCOEFF_NORMED arasındaki mutlak piksel farkı ~10^-7 düzeyindedir; my_ssd ile cv2.TM_SQDIFF arasındaki bağıl fark da aynı şekilde ~10^-7 mertebesindedir. Bu ihmal edilebilir sapma, OpenCV'nin dahili olarak 32-bit kayan nokta (float32) ve Hızlı Fourier Dönüşümü (FFT) / integral görüntü optimizasyonları kullanmasından, NumPy fonksiyonlarının ise 64-bit (float64) doğrudan toplama yapmasından kaynaklanır.
+
+- Çalışma Süresi: OpenCV, C++ çekirdeği, SIMD vektör komutları ve frekans uzayı (FFT) hızlandırması sayesinde tüm görüntüyü ~2-5 ms içinde tararken; saf NumPy implementasyonları uzamsal alanda tüm pencereler için tek tek fark/çarpım hesapladığından yaklaşık 40-100 kat daha yavaş (~120-350 ms) çalışır.
+
+
+Eğimli Işıkta (fikstur_B) Hangisi Neden Daha Dayanıklıdır?
+
+fikstur_B görüntüsünde merkez bölge parlakken dış sütunlara ve köşelere doğru belirgin bir ışık düşüşü (eğimli aydınlatma / vinyet gradyanı) bulunur. Bu koşulda my_ncc çok daha dayanıklıdır:
+
+- my_ssd Neden Etkilenir?
+  SSD doğrudan ham parlaklık farklarının karesini Σ(I - T)^2 toplar. Kenar bölgelerdeki eğimli ışık nedeniyle aynı parçanın pikselleri referans şablona göre sabit bir β kadar karardığında (I_kenar = I + β), parça geometrisi aynı kalsa bile her pikselde β^2 kadar hata birikir (toplam N * β^2 ek ceza). Bu nedenle karanlık köşelerdeki sağlam parçaların SSD hatası yükselir ve boş yuvalarla aralarındaki skor ayrımı bozulur.
+
+- my_ncc Neden Değişmez (Invariant) Kalır?
+  Eğimli aydınlatma ve kontrast değişimi yerel olarak I_kenar = α * I + β (α > 0) şeklinde modellenebilir. my_ncc formülünde:
+  1. Ortalama çıkarma (I - I_ort): Pencereye eklenen sabit parlaklık kaymasını (β) tamamen yok eder.
+  2. L2 normuna bölme √(Σ(I - I_ort)^2): Yerel kontrast ölçeğini (α) sadeleştirerek skoru [-1, 1] aralığına normalize eder.
+
+  Böylece NCC(α * I + β, T) = NCC(I, T) sağlanır ve my_ncc hem aydınlık merkezdeki hem de karanlık köşelerdeki sağlam parçalar için 0.90 üzerinde kararlı yüksek skorlar üretir.
